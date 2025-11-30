@@ -1,14 +1,24 @@
-from sqlalchemy import Column, Integer, String, Float, ForeignKey
-from sqlalchemy.orm import relationship
-
+from sqlalchemy import Column, Integer, String, Float
 from db import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(50), unique=True, index=True, nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    roles = Column(String(255), default="ROLE_USER")
+
+    def has_role(self, role: str) -> bool:
+        return role in self.roles.split(",")
 
 
 class Movie(Base):
     __tablename__ = "movies"
 
-    id = Column(Integer, primary_key=True, index=True)  # wewnętrzne id
-    movieId = Column(Integer, index=True)               # id z CSV
+    id = Column(Integer, primary_key=True, index=True)
+    movieId = Column(Integer, index=True)
     title = Column(String, index=True)
     genres = Column(String)
 
