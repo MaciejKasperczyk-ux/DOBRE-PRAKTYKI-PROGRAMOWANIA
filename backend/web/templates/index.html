@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ANPR Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>ANPR Dashboard</h1>
+        <p class="muted">YOLO detector plus OCR evaluation panel</p>
+      </div>
+      <div class="actions">
+        <button id="btnEval">Run evaluation</button>
+        <button id="btnRefresh" class="secondary">Refresh</button>
+      </div>
+    </header>
+
+    <section class="cards">
+      <div class="card">
+        <div class="label">Accuracy</div>
+        <div class="value" id="acc">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Mean IoU</div>
+        <div class="value" id="miou">-</div>
+      </div>
+      <div class="card">
+        <div class="label">IoU hit rate</div>
+        <div class="value" id="iouhit">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Time for 100 images</div>
+        <div class="value" id="t100">-</div>
+      </div>
+      <div class="card">
+        <div class="label">Final grade</div>
+        <div class="value" id="grade">-</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Evaluation results</h2>
+      <div id="status" class="muted">Waiting for data</div>
+
+      <div class="tableWrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Filename</th>
+              <th>GT</th>
+              <th>PRED</th>
+              <th>IoU</th>
+              <th>OK</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Visualizations</h2>
+      <div class="gallery" id="gallery"></div>
+    </section>
+  </div>
+
+<script>
+async function fetchJson(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(txt || ("HTTP " + res.status));
+  }
+  return await res.json();
+}
+
+function setText(id, val) {
+  document.getElementById(id).textContent = val;
+}
+
+function renderSummary(data) {
+  setText("acc", (data.accuracy_percent ?? 0).toFixed(2) + "%");
+  setText("miou", (data.mean_iou ?? 0).toFixed(3));
+  setText("iouhit", (data.iou_hit_rate_percent ?? 0).toFixed(2) + "%");
+  setText("t100", (data.time_100_images_sec ?? 0).toFixed(2) + " s");
+  setText("grade", (data.final_grade ?? 2).toFixed(1));
+}
+
+function renderTable(results) {
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = "";
+  for (const r of results || []) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${r.filename}</td>
+      <td class="mono">${r.gt_text}</td>
+      <td class="mono">${r.pred_text}</td>
+      <td>${(r.iou ?? 0).toFixed(3)}</td>
+      <td>${r.correct ? "1" : "0"}</td>
+    `;
+    if (!r.correct) tr.classList.add("bad");
+    tbody.appendChild(tr);
+  }
+}
+
+function renderGallery(files) {
+  const g = document.getElementById("gallery");
+  g.innerHTML = "";
+  for (const fn of files || []) {
+    const wrap = document.createElement("div");
+    wrap.className = "thumb";
+    wrap.innerHTML = `
+      <img src="/api/visualizations/${encodeURIComponent(fn)}" alt="${fn}" />
+      <div class="cap">${fn}</div>
+    `;
+    g.appendChild(wrap);
+  }
+}
+
+async function refreshAll() {
+  setText("status", "Loading results");
+  try {
+    const data = await fetchJson("/api/results");
+    renderSummary(data);
+    renderTable(data.results || []);
+    setText("status", "Loaded");
+  } catch (e) {
+    setText("status", "No results yet. Run evaluation.");
+  }
+
+  try {
+    const vis = await fetchJson("/api/visualizations");
+    renderGallery(vis.files || []);
+  } catch (e) {
+  }
+}
+
+async function runEval() {
+  setText("status", "Running evaluation. This can take a moment.");
+  try {
+    const data = await fetchJson("/api/evaluate", { method: "POST" });
+    renderSummary(data);
+    renderTable(data.results || []);
+    setText("status", "Done");
+    const vis = await fetchJson("/api/visualizations");
+    renderGallery(vis.files || []);
+  } catch (e) {
+    setText("status", "Error: " + e.message);
+  }
+}
+
+document.getElementById("btnEval").addEventListener("click", runEval);
+document.getElementById("btnRefresh").addEventListener("click", refreshAll);
+refreshAll();
+</script>
+</body>
+</html>

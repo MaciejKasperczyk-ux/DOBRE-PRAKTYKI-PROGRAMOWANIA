@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+outputs/
+runs/
+*.pt
+*.onnx
+*.zip
+*.log

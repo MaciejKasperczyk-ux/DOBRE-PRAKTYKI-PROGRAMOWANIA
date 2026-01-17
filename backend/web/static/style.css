@@ -1,0 +1,135 @@
+:root {
+  font-family: Arial, sans-serif;
+  color: #111;
+  background: #fafafa;
+}
+
+.container {
+  max-width: 1200px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 26px;
+}
+
+h2 {
+  margin: 0 0 12px 0;
+  font-size: 18px;
+}
+
+.muted {
+  color: #555;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+}
+
+button {
+  border: 1px solid #222;
+  background: #111;
+  color: #fff;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+button.secondary {
+  background: #fff;
+  color: #111;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.card {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.card .label {
+  font-size: 12px;
+  color: #666;
+}
+
+.card .value {
+  font-size: 18px;
+  margin-top: 6px;
+  font-weight: bold;
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  padding: 14px;
+  margin-top: 14px;
+}
+
+.tableWrap {
+  overflow: auto;
+  border: 1px solid #eee;
+  border-radius: 10px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+th, td {
+  border-bottom: 1px solid #eee;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 13px;
+}
+
+tr.bad {
+  background: #fff2f2;
+}
+
+.mono {
+  font-family: Consolas, monospace;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+
+.thumb {
+  border: 1px solid #eee;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.thumb img {
+  width: 100%;
+  display: block;
+}
+
+.cap {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #333;
+  word-break: break-all;
+}

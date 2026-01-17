@@ -1,0 +1,13 @@
+ultralytics==8.3.178
+opencv-python
+numpy
+lxml
+tqdm
+pytesseract
+easyocr
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+streamlit
+pillow
