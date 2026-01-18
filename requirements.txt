@@ -11,3 +11,12 @@ python-multipart
 pydantic
 streamlit
 pillow
+celery
+redis
+opencv-python
+numpy
+ultralytics
+easyocr
+pytesseract
+lxml
+tqdm

@@ -1,6 +1,4 @@
-from __future__ import annotations
-
-from typing import List, Optional, Tuple
+from typing import Optional, List, Tuple, Dict, Any
 from pydantic import BaseModel
 
 
@@ -17,24 +15,24 @@ class InferResponse(BaseModel):
     device: str
 
 
-class EvalItem(BaseModel):
+class EnqueueResponse(BaseModel):
+    job_id: str
     filename: str
-    gt_text: str
-    pred_text: str
-    iou: float
-    ok: bool
-    img_url: str
-    vis_url: str
-    roi_url: str
+    status: str
 
 
-class EvalSummary(BaseModel):
-    val_images: int
-    accuracy_percent: float
-    mean_iou: float
-    iou_hit_threshold: float
-    iou_hit_rate_percent: float
-    speed_images: int
-    speed_time_sec: float
-    final_grade: float
-    details: List[EvalItem]
+class JobStatusResponse(BaseModel):
+    job_id: str
+    filename: Optional[str] = None
+    status: str
+    created_at: Optional[float] = None
+    processed_at: Optional[float] = None
+    result: Optional[Dict[str, Any]] = None
+
+
+class ProcessResponse(BaseModel):
+    enabled: bool
+    processed: int
+    failed: int
+    remaining_in_queue: int
+    processed_job_ids: List[str]

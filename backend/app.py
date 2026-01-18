@@ -1,30 +1,25 @@
-import os
-from typing import Optional, List
+import time
+from typing import Optional, Any, Dict, List
 
-from fastapi import FastAPI, UploadFile, File, Query, Request
-from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
+from fastapi import FastAPI, UploadFile, File, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 
-from backend.types import InferResponse, EvalSummary, EvalItem
+from backend.types import InferResponse, EnqueueResponse, JobStatusResponse, ProcessResponse
 from backend.inference import infer_image_bytes
-from backend.eval_runner import eval_val, speed_test, calculate_final_grade, list_val_images
+from backend.queueing import (
+    enqueue_image,
+    queue_length,
+    is_consumer_enabled,
+    set_consumer_enabled,
+    pop_job_id,
+    get_job_payload,
+    mark_done,
+    mark_failed,
+)
+from backend.storage import get_job, list_results, ensure_db
 
 
 app = FastAPI(title="ANPR API", version="1.0.0")
-
-ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-WEB_DIR = os.path.join(ROOT_DIR, "backend", "web")
-TEMPLATES_DIR = os.path.join(WEB_DIR, "templates")
-STATIC_DIR = os.path.join(WEB_DIR, "static")
-
-OUTPUT_DIR = os.path.join(ROOT_DIR, "outputs")
-VIS_DIR = os.path.join(OUTPUT_DIR, "visualizations")
-
-templates = Jinja2Templates(directory=TEMPLATES_DIR)
-
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 app.add_middleware(
     CORSMiddleware,
@@ -35,115 +30,126 @@ app.add_middleware(
 )
 
 
-@app.get("/", response_class=HTMLResponse)
-def home(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+@app.on_event("startup")
+def on_startup() -> None:
+    ensure_db()
 
 
 @app.get("/health")
-def health() -> dict:
+def health() -> Dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/infer", response_model=InferResponse)
-async def infer(
-    file: UploadFile = File(...),
-    with_gt: bool = Query(False),
-    save_debug: bool = Query(False),
-):
+@app.post("/infer-sync", response_model=InferResponse)
+async def infer_sync(file: UploadFile = File(...)) -> InferResponse:
     b = await file.read()
-    r = infer_image_bytes(b, filename=file.filename, with_gt=with_gt, save_debug=save_debug)
+    r = infer_image_bytes(b, filename=file.filename or "upload.jpg")
     return InferResponse(
         filename=r["filename"],
         pred_text=r["pred_text"],
-        gt_text=r.get("gt_text"),
-        iou=r.get("iou"),
-        correct=r.get("correct"),
-        pred_bbox=r.get("pred_bbox"),
-        gt_bbox=r.get("gt_bbox"),
         elapsed_ms=float(r["elapsed_ms"]),
         ocr_engine=r["ocr_engine"],
         device=r["device"],
+        pred_bbox=r.get("pred_bbox"),
     )
 
 
-@app.get("/dataset/val")
-def dataset_val(limit: int = 50, offset: int = 0) -> dict:
-    names = list_val_images()
-    slice_ = names[offset : offset + limit]
-    return {"total": len(names), "items": slice_}
+@app.post("/queue/enqueue", response_model=EnqueueResponse)
+async def queue_enqueue(file: UploadFile = File(...)) -> EnqueueResponse:
+    b = await file.read()
+    job_id = enqueue_image(filename=file.filename or "upload.jpg", image_bytes=b)
+    return EnqueueResponse(job_id=job_id, filename=file.filename or "upload.jpg", status="queued")
 
 
-@app.get("/dataset/image")
-def dataset_image(name: str):
-    p = os.path.join(ROOT_DIR, "photos", name)
-    if not os.path.isfile(p):
-        return JSONResponse({"error": "not found"}, status_code=404)
-    return FileResponse(p)
+@app.get("/queue/pending")
+def queue_pending() -> Dict[str, Any]:
+    return {
+        "pending": queue_length(),
+        "consumer_enabled": is_consumer_enabled(),
+    }
 
 
-def _details_to_items(details: List[dict]) -> List[EvalItem]:
-    items: List[EvalItem] = []
-    for d in details:
-        fn = d["filename"]
-        items.append(
-            EvalItem(
-                filename=fn,
-                gt_text=d["gt_text"],
-                pred_text=d["pred_text"],
-                iou=float(d["iou"]),
-                ok=bool(d["ok"]),
-                img_url=f"/dataset/image?name={fn}",
-                vis_url=f"/api/visualizations/vis_{fn}",
-                roi_url=f"/api/visualizations/roi_{fn}",
-            )
+@app.post("/queue/consumer/enable")
+def consumer_enable() -> Dict[str, Any]:
+    set_consumer_enabled(True)
+    return {"consumer_enabled": True}
+
+
+@app.post("/queue/consumer/disable")
+def consumer_disable() -> Dict[str, Any]:
+    set_consumer_enabled(False)
+    return {"consumer_enabled": False}
+
+
+@app.post("/queue/process", response_model=ProcessResponse)
+def queue_process(max_jobs: int = Query(10, ge=1, le=500)) -> ProcessResponse:
+    enabled = is_consumer_enabled()
+    if not enabled:
+        return ProcessResponse(
+            enabled=False,
+            processed=0,
+            failed=0,
+            remaining_in_queue=queue_length(),
+            processed_job_ids=[],
         )
-    return items
 
+    processed = 0
+    failed = 0
+    processed_job_ids: List[str] = []
 
-@app.post("/api/evaluate", response_model=EvalSummary)
-def api_evaluate(limit: Optional[int] = None, save_debug: int = 0):
-    e = eval_val(limit=limit, save_debug=save_debug)
-    s = speed_test(n=100, workers=1)
-    grade = calculate_final_grade(e["accuracy_percent"], s["speed_time_sec"])
+    for _ in range(max_jobs):
+        job_id = pop_job_id()
+        if not job_id:
+            break
 
-    return EvalSummary(
-        val_images=int(e["val_images"]),
-        accuracy_percent=float(e["accuracy_percent"]),
-        mean_iou=float(e["mean_iou"]),
-        iou_hit_threshold=float(e["iou_hit_threshold"]),
-        iou_hit_rate_percent=float(e["iou_hit_rate_percent"]),
-        speed_images=int(s["speed_images"]),
-        speed_time_sec=float(s["speed_time_sec"]),
-        final_grade=float(grade),
-        details=_details_to_items(e["details"]),
+        created_at = time.time()
+        processed_at = time.time()
+
+        try:
+            filename, img_bytes = get_job_payload(job_id)
+            result = infer_image_bytes(img_bytes, filename=filename)
+            mark_done(
+                job_id=job_id,
+                filename=filename,
+                created_at=created_at,
+                processed_at=processed_at,
+                result=result,
+            )
+            processed += 1
+            processed_job_ids.append(job_id)
+        except Exception as e:
+            try:
+                filename = filename if "filename" in locals() else "unknown"
+            except Exception:
+                filename = "unknown"
+            mark_failed(
+                job_id=job_id,
+                filename=filename,
+                created_at=created_at,
+                processed_at=processed_at,
+                error=str(e),
+            )
+            failed += 1
+            processed_job_ids.append(job_id)
+
+    return ProcessResponse(
+        enabled=True,
+        processed=processed,
+        failed=failed,
+        remaining_in_queue=queue_length(),
+        processed_job_ids=processed_job_ids,
     )
 
 
-@app.get("/api/results")
-def api_results():
-    report_path = os.path.join(OUTPUT_DIR, "report.txt")
-    if not os.path.isfile(report_path):
-        return {"exists": False, "items": []}
-    from backend.eval_runner import read_last_report
-    data = read_last_report()
-
-    return {"exists": True, "items": _details_to_items(data["details"])}
+@app.get("/queue/status/{job_id}", response_model=JobStatusResponse)
+def queue_status(job_id: str) -> JobStatusResponse:
+    row = get_job(job_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return JobStatusResponse(**row)
 
 
-@app.get("/api/visualizations")
-def api_visualizations():
-    if not os.path.isdir(VIS_DIR):
-        return {"items": []}
-    exts = {".jpg", ".jpeg", ".png"}
-    files = [f for f in os.listdir(VIS_DIR) if os.path.splitext(f)[1].lower() in exts]
-    files.sort()
-    return {"items": [f"/api/visualizations/{fn}" for fn in files]}
-
-
-@app.get("/api/visualizations/{name}")
-def api_visualization_file(name: str):
-    p = os.path.join(VIS_DIR, name)
-    if not os.path.isfile(p):
-        return JSONResponse({"error": "not found"}, status_code=404)
-    return FileResponse(p)
+@app.get("/results")
+def results(limit: int = 100, offset: int = 0) -> Dict[str, Any]:
+    items = list_results(limit=limit, offset=offset)
+    return {"items": items, "limit": limit, "offset": offset}
